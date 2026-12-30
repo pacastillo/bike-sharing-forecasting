@@ -267,10 +267,22 @@ class DLinear(nn.Module):
         out = self.linear_trend(trend) + self.linear_seasonal(seasonal)
         return out.reshape(B, N)
 
+# --------------------------------------------------
+class PatchTST(nn.Module):
+    def __init__(self, seq_len: int, patch_len: int = 16, stride: int = 8, d_model: int = 32):
+        super().__init__()
+        self.patch_len = patch_len
+        self.stride = stride
+        self.head = nn.Linear(n_patches * d_model, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, L, N)
+        B, L, N = x.shape
+        out = self.head(z.reshape(B * N, -1))
+        return out.reshape(B, N)
 
 # --------------------------------------------------
-
-# --------------------------------------------------
+#
 
 # --------------------------------------------------
 
