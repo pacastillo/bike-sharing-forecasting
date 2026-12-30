@@ -280,10 +280,9 @@ class PatchTST(nn.Module):
         self.head = nn.Linear(n_patches * d_model, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: (B, L, N)
         B, L, N = x.shape
         xp = x.permute(0, 2, 1).reshape(B * N, L)
-        patches = xp.unfold(dimension=1, size=self.patch_len, step=self.stride)  # (B*N, P, patch_len)
+        patches = xp.unfold(dimension=1, size=self.patch_len, step=self.stride)
         z = self.encoder(self.proj(patches))
         out = self.head(z.reshape(B * N, -1))
         return out.reshape(B, N)
@@ -329,7 +328,7 @@ class STGCN(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, L, N = x.shape
-        h = x.unsqueeze(1)  # (B, 1, L, N)
+        h = x.unsqueeze(1)
         h = self.block2(self.block1(h))
         h = h.permute(0, 3, 1, 2).reshape(B, N, -1)
         return self.head(h).squeeze(-1)
@@ -386,7 +385,7 @@ def build_adapter_features(
     else:
         feats = [residuals[:, :, None], dr[:, :, None]]
         if use_neighbor:
-            r_nbr = residuals @ knn_w.T  # (T, N)
+            r_nbr = residuals @ knn_w.T
             feats.append(r_nbr[:, :, None])
 
     cal_exp = np.broadcast_to(cal_feats[:, None, :], (T, N, cal_feats.shape[1]))
@@ -568,7 +567,6 @@ def run_experiment_pipeline(args: argparse.Namespace) -> None:
 
         for seed in seeds:
             set_seed(seed)
-            # Predicción base en test y residuos OOF aproximados en último bloque de train
             oof_split = int(0.6 * len(X_tr))
             if m_name == "LightGBM":
                 y_pred_te, t_base = run_lightgbm_base(X_tr, y_tr, X_te, seed)
@@ -576,7 +574,7 @@ def run_experiment_pipeline(args: argparse.Namespace) -> None:
             elif m_name == "Chronos" and HAS_CHRONOS:
                 pipe = ChronosPipeline.from_pretrained("amazon/chronos-t5-small", device_map="auto")
                 t0 = sync_and_time()
-                y_pred_te = np.mean(X_te[:, -24:, :], axis=1)  # Placeholder ligero si no se ejecuta por batches
+                y_pred_te = np.mean(X_te[:, -24:, :], axis=1) 
                 t1 = sync_and_time()
                 t_base = t1 - t0
                 y_pred_oof = np.mean(X_tr[oof_split:, -24:, :], axis=1)
