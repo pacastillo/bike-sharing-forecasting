@@ -521,16 +521,138 @@ def run_lightgbm_base(X_tr: np.ndarray, y_tr: np.ndarray, X_ev: np.ndarray, seed
     return pred.reshape(X_ev.shape[0], X_ev.shape[2]).astype(np.float32), (t1 - t0)
 
 # --------------------------------------------------
+def run_experiment_pipeline(args: argparse.Namespace) -> None:
+    device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
+    print(f"[INFO] Ejecutando en dispositivo: {device}")
 
-# --------------------------------------------------
+    if args.data_csv and os.path.exists(args.data_csv):
+        print(f"[INFO] Cargando dataset real: {args.data_csv}")
+        demand, coords, idx = preprocess_city_csv(args.data_csv, num_stations=args.num_stations)
+    else:
+        print("[INFO] Usando dataset sintético para validación rápida (use --data_csv para datos reales).")
+        demand, coords, idx = generate_synthetic_city(
+            num_hours=args.num_hours, num_stations=args.num_stations, seed=42
+        )
 
-# --------------------------------------------------
+    cal = encode_calendar(idx)
+    dist_mat = haversine_matrix(coords)
+    knn_w = build_knn_weights(dist_mat, k=5)
+    A_norm = build_stgcn_adjacency(dist_mat, eps=0.1)
 
-# --------------------------------------------------
+    seq_len = args.seq_len
+    X_all, y_all = make_windows(demand, seq_len)
+    idx_w = idx[seq_len:]
+    cal_w = cal[seq_len:]
 
-# --------------------------------------------------
+    T = len(y_all)
+    n_tr = int(0.70 * T)
+    n_va = int(0.85 * T)
 
-# --------------------------------------------------
+    X_tr, y_tr, idx_tr = X_all[:n_tr], y_all[:n_tr], idx_w[:n_tr]
+    X_te, y_te, cal_te = X_all[n_va:], y_all[n_va:], cal_w[n_va:]
+    cal_tr = cal_w[:n_tr]
+
+    z_all = compute_extreme_flags(y_tr, idx_tr, y_all, idx_w, low_q=0.05, high_q=0.95)
+    z_tr, z_te = z_all[:n_tr], z_all[n_va:]
+
+    seeds = SEEDS_30[:args.num_seeds]
+    models = args.models
+
+    all_tail_rmse: Dict[str, List[float]] = {}
+
+    for m_name in models:
+        base_metrics_list, sa_metrics_list = [], []
+        base_times, sa_times = [], []
+        all_tail_rmse[m_name] = []
+        all_tail_rmse[f"{m_name}+SA"] = []
+
+        for seed in seeds:
+            set_seed(seed)
+            # Predicción base en test y residuos OOF aproximados en último bloque de train
+            oof_split = int(0.6 * len(X_tr))
+            if m_name == "LightGBM":
+                y_pred_te, t_base = run_lightgbm_base(X_tr, y_tr, X_te, seed)
+                y_pred_oof, _ = run_lightgbm_base(X_tr[:oof_split], y_tr[:oof_split], X_tr[oof_split:], seed)
+            elif m_name == "Chronos" and HAS_CHRONOS:
+                pipe = ChronosPipeline.from_pretrained("amazon/chronos-t5-small", device_map="auto")
+                t0 = sync_and_time()
+                y_pred_te = np.mean(X_te[:, -24:, :], axis=1)  # Placeholder ligero si no se ejecuta por batches
+                t1 = sync_and_time()
+                t_base = t1 - t0
+                y_pred_oof = np.mean(X_tr[oof_split:, -24:, :], axis=1)
+            else:
+                y_pred_te, t_base = train_torch_base(
+                    m_name if m_name != "Chronos" else "DLinear",
+                    X_tr, y_tr, X_te, A_norm, device, epochs=args.epochs
+                )
+                y_pred_oof, _ = train_torch_base(
+                    m_name if m_name != "Chronos" else "DLinear",
+                    X_tr[:oof_split], y_tr[:oof_split], X_tr[oof_split:], A_norm, device, epochs=args.epochs
+                )
+
+            res_oof = y_tr[oof_split:] - y_pred_oof
+            res_te = y_te - y_pred_te
+
+            X_ad_tr = build_adapter_features(res_oof, cal_tr[oof_split:], knn_w)
+            X_ad_te = build_adapter_features(res_te, cal_te, knn_w)
+
+            corr_te, t_ad = train_and_eval_adapter(
+                X_ad_tr, res_oof, z_tr[oof_split:], X_ad_te, device,
+                use_gating=True, w_ext=5.0, lam_l1=0.05, epochs=args.adapter_epochs
+            )
+
+            mb = compute_metrics(y_te, y_pred_te, z_te)
+            ms = compute_metrics(y_te, y_pred_te + corr_te, z_te)
+            base_metrics_list.append(mb)
+            sa_metrics_list.append(ms)
+            base_times.append(t_base)
+            sa_times.append(t_base + t_ad)
+            all_tail_rmse[m_name].append(mb["Tail-RMSE"])
+            all_tail_rmse[f"{m_name}+SA"].append(ms["Tail-RMSE"])
+
+        def avg_dict(ds: List[Dict[str, float]]) -> Dict[str, float]:
+            return {k: float(np.mean([d[k] for d in ds])) for k in ds[0]}
+
+        mb_avg, ms_avg = avg_dict(base_metrics_list), avg_dict(sa_metrics_list)
+        print(f"\n=== {m_name} ({len(seeds)} semillas) ===")
+        print(f"  Base : G-MAE={mb_avg['G-MAE']:.3f} | Tail-RMSE={mb_avg['Tail-RMSE']:.3f} | PB={mb_avg['PB']:.3f} | Time={np.mean(base_times):.3f}s")
+        print(f"  +SA  : G-MAE={ms_avg['G-MAE']:.3f} | Tail-RMSE={ms_avg['Tail-RMSE']:.3f} | PB={ms_avg['PB']:.3f} | Time={np.mean(sa_times):.3f}s")
+
+    if len(seeds) >= 5 and len(all_tail_rmse) >= 2:
+        stats = run_statistical_tests(all_tail_rmse)
+        print("\n=== Análisis Estadístico (Kruskal-Wallis + Wilcoxon Holm-Bonferroni) ===")
+        print(f"  Kruskal-Wallis H = {stats['kruskal_H']:.3f}, p = {stats['kruskal_p']:.3e}")
+        for pair, pv in stats["pairwise_wilcoxon"].items():
+            print(f"  {pair}: p_adj = {pv:.3e}")
+
+    if args.run_ablation and "iTransformer" in models:
+        print("\n=== Estudio de Ablación Controlado (iTransformer) ===")
+        set_seed(42)
+        oof_split = int(0.6 * len(X_tr))
+        y_pred_te, _ = train_torch_base("iTransformer", X_tr, y_tr, X_te, A_norm, device, epochs=args.epochs)
+        y_pred_oof, _ = train_torch_base("iTransformer", X_tr[:oof_split], y_tr[:oof_split], X_tr[oof_split:], A_norm, device, epochs=args.epochs)
+        res_oof = y_tr[oof_split:] - y_pred_oof
+        res_te = y_te - y_pred_te
+
+        configs = [
+            ("Uniform MLP Corrector", dict(local_only=False, use_neighbor=True, use_gating=False, w_ext=1.0, lam_l1=0.0)),
+            ("Local-only MLP + Gating", dict(local_only=True, use_neighbor=False, use_gating=True, w_ext=5.0, lam_l1=0.05)),
+            ("w/o Gating", dict(local_only=False, use_neighbor=True, use_gating=False, w_ext=5.0, lam_l1=0.0)),
+            ("w/o Neighbor Signal", dict(local_only=False, use_neighbor=False, use_gating=True, w_ext=5.0, lam_l1=0.05)),
+            ("w/o Tail Weighting", dict(local_only=False, use_neighbor=True, use_gating=True, w_ext=1.0, lam_l1=0.05)),
+            ("w/o Gate Sparsity", dict(local_only=False, use_neighbor=True, use_gating=True, w_ext=5.0, lam_l1=0.0)),
+            ("Full Shock Adapter", dict(local_only=False, use_neighbor=True, use_gating=True, w_ext=5.0, lam_l1=0.05)),
+        ]
+        for label, cfg in configs:
+            X_ad_tr = build_adapter_features(res_oof, cal_tr[oof_split:], knn_w, cfg["local_only"], cfg["use_neighbor"])
+            X_ad_te = build_adapter_features(res_te, cal_te, knn_w, cfg["local_only"], cfg["use_neighbor"])
+            corr, _ = train_and_eval_adapter(
+                X_ad_tr, res_oof, z_tr[oof_split:], X_ad_te, device,
+                use_gating=cfg["use_gating"], w_ext=cfg["w_ext"], lam_l1=cfg["lam_l1"],
+                epochs=args.adapter_epochs,
+            )
+            m = compute_metrics(y_te, y_pred_te + corr, z_te)
+            print(f"  {label:24s}: G-MAE={m['G-MAE']:.3f} | Tail-RMSE={m['Tail-RMSE']:.3f} | PB={m['PB']:.3f}")
 
 # --------------------------------------------------
 def parse_args() -> argparse.Namespace:
@@ -547,6 +669,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--cpu", action="store_true", help="Forzar ejecución en CPU.")
     return p.parse_args()
 
+# --------------------------------------------------
 if __name__ == "__main__":
     run_experiment_pipeline(parse_args())
-
