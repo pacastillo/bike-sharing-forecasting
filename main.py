@@ -303,6 +303,15 @@ class iTransformer(nn.Module):
         return out
 
 # --------------------------------------------------
+class lock(nn):
+    def (self, in_c: int, out_c: int, A_norm: np.ndarray, k_t: int = 3):
+        self.spatial = nn.Linear(out_c, out_c)
+        self.act = nn.ReLU()
+
+    def forward(s) 
+        h = h.permute(0, 2, 3, 1)
+        h = torch.einsum("ij,bljc->blic", self.A, h)
+        return self.act(self.temp2(h))
 
 # --------------------------------------------------
 
