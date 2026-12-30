@@ -437,6 +437,88 @@ def train_and_eval_adapter(
     return corr_np, (t1 - t0)
 
 # --------------------------------------------------
+def make_windows(data: np.ndarray, seq_len: int) -> Tuple[np.ndarray, np.ndarray]:
+    T, N = data.shape
+    X, y = [], []
+    for t in range(seq_len, T):
+        X.append(data[t - seq_len:t])
+        y.append(data[t])
+    return np.array(X, dtype=np.float32), np.array(y, dtype=np.float32)
+
+# --------------------------------------------------
+def train_torch_base(
+    model_name: str,
+    X_tr: np.ndarray,
+    y_tr: np.ndarray,
+    X_ev: np.ndarray,
+    A_norm: np.ndarray,
+    device: torch.device,
+    epochs: int = 15,
+    batch_size: int = 64,
+    lr: float = 1e-3, ) -> Tuple[np.ndarray, float]:
+    seq_len = X_tr.shape[1]
+    if model_name == "DLinear":
+        model = DLinear(seq_len)
+    elif model_name == "PatchTST":
+        model = PatchTST(seq_len, patch_len=min(16, seq_len // 2), stride=max(4, seq_len // 8))
+    elif model_name == "iTransformer":
+        model = iTransformer(seq_len)
+    elif model_name == "STGCN":
+        model = STGCN(seq_len, A_norm)
+    else:
+        raise ValueError(f"Modelo desconocido: {model_name}")
+
+    model = model.to(device)
+    opt = optim.AdamW(model.parameters(), lr=lr)
+    crit = nn.HuberLoss()
+
+    loader = DataLoader(
+        TensorDataset(torch.tensor(X_tr), torch.tensor(y_tr)),
+        batch_size=batch_size,
+        shuffle=True,
+    )
+    model.train()
+    for _ in range(epochs):
+        for bx, by in loader:
+            bx, by = bx.to(device), by.to(device)
+            opt.zero_grad()
+            loss = crit(model(bx), by)
+            loss.backward()
+            opt.step()
+
+    model.eval()
+    t0 = sync_and_time()
+    preds = []
+    with torch.no_grad():
+        for i in range(0, len(X_ev), batch_size):
+            bx = torch.tensor(X_ev[i:i + batch_size], device=device)
+            preds.append(model(bx).cpu().numpy())
+    t1 = sync_and_time()
+    return np.concatenate(preds, axis=0), (t1 - t0)
+
+# --------------------------------------------------
+def run_lightgbm_base(X_tr: np.ndarray, y_tr: np.ndarray, X_ev: np.ndarray, seed: int) -> Tuple[np.ndarray, float]:
+    L = X_tr.shape[1]
+    lag_idx = [i for i in [-1, -2, -24, -168] if abs(i) <= L]
+    Xtr_f = X_tr[:, lag_idx, :].transpose(0, 2, 1).reshape(-1, len(lag_idx))
+    ytr_f = y_tr.reshape(-1)
+    Xev_f = X_ev[:, lag_idx, :].transpose(0, 2, 1).reshape(-1, len(lag_idx))
+
+    if HAS_LGB:
+        reg = lgb.LGBMRegressor(
+            n_estimators=150, learning_rate=0.05, random_state=seed, verbosity=-1, n_jobs=-1
+        )
+        reg.fit(Xtr_f, ytr_f)
+        t0 = sync_and_time()
+        pred = reg.predict(Xev_f)
+        t1 = sync_and_time()
+    else:
+        from sklearn.linear_model import Ridge
+        reg = Ridge().fit(Xtr_f, ytr_f)
+        t0 = sync_and_time()
+        pred = reg.predict(Xev_f)
+        t1 = sync_and_time()
+    return pred.reshape(X_ev.shape[0], X_ev.shape[2]).astype(np.float32), (t1 - t0)
 
 # --------------------------------------------------
 
