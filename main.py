@@ -335,7 +335,18 @@ class STGCN(nn.Module):
         return self.head(h).squeeze(-1)
 
 # --------------------------------------------------
-#ShockAdapter
+class ShockAdapter(nn.Module):
+    def __init__(
+        self,
+        in_dim: int,
+    ):
+        super().__init__()
+        self.use_gating = use_gating
+
+    def forward(self, z: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        delta = self.mlp(z).squeeze(-1)
+        return g * delta, g
+
 
 # --------------------------------------------------
 
