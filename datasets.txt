@@ -1,0 +1,9 @@
+
+DATASETS
+
+https://citibikenyc.com/system-data
+
+https://divvybikes.com/system-data
+
+https://capitalbikeshare.com/system-data
+
