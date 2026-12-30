@@ -273,16 +273,23 @@ class PatchTST(nn.Module):
         super().__init__()
         self.patch_len = patch_len
         self.stride = stride
+        n_patches = (seq_len - patch_len) // stride + 1
+        self.proj = nn.Linear(patch_len, d_model)
+        enc_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=4, dim_feedforward=64, batch_first=True)
+        self.encoder = nn.TransformerEncoder(enc_layer, num_layers=1)
         self.head = nn.Linear(n_patches * d_model, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # x: (B, L, N)
         B, L, N = x.shape
+        xp = x.permute(0, 2, 1).reshape(B * N, L)
+        patches = xp.unfold(dimension=1, size=self.patch_len, step=self.stride)  # (B*N, P, patch_len)
+        z = self.encoder(self.proj(patches))
         out = self.head(z.reshape(B * N, -1))
         return out.reshape(B, N)
 
 # --------------------------------------------------
-#
+# 
 
 # --------------------------------------------------
 
