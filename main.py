@@ -204,15 +204,21 @@ def compute_extreme_flags(
 # --------------------------------------------------
 def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, z_ext: np.ndarray) -> Dict[str, float]:
     err = y_pred - y_true
+    abs_err = np.abs(err)
+    sq_err = err ** 2
 
     g_mae = float(np.mean(abs_err))
     g_rmse = float(np.sqrt(np.mean(sq_err)))
 
     ext_mask = z_ext > 0.5
     if np.any(ext_mask):
+        tail_mae = float(np.mean(abs_err[ext_mask]))
+        tail_rmse = float(np.sqrt(np.mean(sq_err[ext_mask])))
         med = np.median(y_true[ext_mask])
         peak_mask = ext_mask & (y_true >= med)
         pb = float(np.mean(err[peak_mask])) if np.any(peak_mask) else 0.0
+    else:
+        tail_mae, tail_rmse, pb = g_mae, g_rmse, 0.0
 
     return {
         "G-MAE": g_mae,
@@ -223,6 +229,7 @@ def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, z_ext: np.ndarray) -
     }
 
 # --------------------------------------------------
+# 
 
 # --------------------------------------------------
 
