@@ -20,3 +20,20 @@ from scipy.stats import kruskal, wilcoxon
 from statsmodels.stats.multitest import multipletests
 from torch.utils.data import DataLoader, TensorDataset
 
+try:
+    import lightgbm as lgb
+    HAS_LGB = True
+except ImportError:
+    HAS_LGB = False
+
+try:
+    from chronos import ChronosPipeline
+    HAS_CHRONOS = True
+except ImportError:
+    HAS_CHRONOS = False
+
+warnings.filterwarnings("ignore")
+
+# Semillas fijas según el protocolo experimental (30 ejecuciones independientes)
+SEEDS_30 = list(range(42, 72))
+
