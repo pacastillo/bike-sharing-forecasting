@@ -1,0 +1,11 @@
+torch>=2.3.0
+numpy>=1.26.0
+pandas>=2.2.0
+scipy>=1.13.0
+scikit-learn>=1.4.0
+lightgbm>=4.3.0
+statsmodels>=0.14.1
+tqdm>=4.66.0
+# Opcional: para ejecutar Chronos zero-shot desde Hugging Face
+# chronos-forecasting>=1.2.0
+# transformers>=4.40.0
