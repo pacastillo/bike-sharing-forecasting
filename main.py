@@ -289,7 +289,13 @@ class PatchTST(nn.Module):
         return out.reshape(B, N)
 
 # --------------------------------------------------
-# 
+class iTransformer(nn.Module):
+    def __init__(self, seq_len: int, d_model: int = 64):
+        super().__init__()
+        self.head = nn.Linear(d_model, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return out
 
 # --------------------------------------------------
 
