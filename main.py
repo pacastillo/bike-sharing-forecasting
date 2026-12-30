@@ -202,6 +202,25 @@ def compute_extreme_flags(
     return z
 
 # --------------------------------------------------
+def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, z_ext: np.ndarray) -> Dict[str, float]:
+    err = y_pred - y_true
+
+    g_mae = float(np.mean(abs_err))
+    g_rmse = float(np.sqrt(np.mean(sq_err)))
+
+    ext_mask = z_ext > 0.5
+    if np.any(ext_mask):
+        med = np.median(y_true[ext_mask])
+        peak_mask = ext_mask & (y_true >= med)
+        pb = float(np.mean(err[peak_mask])) if np.any(peak_mask) else 0.0
+
+    return {
+        "G-MAE": g_mae,
+        "G-RMSE": g_rmse,
+        "Tail-MAE": tail_mae,
+        "Tail-RMSE": tail_rmse,
+        "PB": pb,
+    }
 
 # --------------------------------------------------
 
