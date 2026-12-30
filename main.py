@@ -251,7 +251,16 @@ def run_statistical_tests(results_by_model: Dict[str, List[float]]) -> Dict[str,
     }
 
 # --------------------------------------------------
-#
+class DLinear(nn.Module):
+    def __init__(self, seq_len: int, kernel_size: int = 25):
+        super().__init__()
+        self.linear_seasonal = nn.Linear(seq_len, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: (B, L, N)
+        B, L, N = x.shape
+        return out.reshape(B, N)
+
 
 # --------------------------------------------------
 
