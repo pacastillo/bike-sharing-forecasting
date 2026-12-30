@@ -6,8 +6,8 @@ pip install -r dependencies.txt
 pip install chronos-forecasting transformers
 
 
-python experiment_suite.py \
-  --data_csv ruta/al/dataset.csv \
+python main.py \
+  --data_csv ruta/dataset.csv \
   --num_stations 200 \
   --seq_len 168 \
   --num_seeds 30 \
