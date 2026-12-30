@@ -133,8 +133,33 @@ def preprocess_city_csv(
     return counts.to_numpy(dtype=np.float32), coords, full_idx
 
 # --------------------------------------------------
+def generate_synthetic_city(
+    num_hours: int = 24 * 60,
+    num_stations: int = 20,
+    seed: int = 42, ) -> Tuple[np.ndarray, np.ndarray, pd.DatetimeIndex]:
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range("2024-01-01", periods=num_hours, freq="h")
+    hours = idx.hour.to_numpy()
+    is_weekend = (idx.dayofweek >= 5).astype(np.float32)
 
+    base = 10.0 + 8.0 * np.sin((hours - 7) * 2 * np.pi / 24.0) - 2.0 * is_weekend
+    base = np.clip(base, 1.0, None)
+    st_scale = rng.uniform(0.6, 1.8, size=(1, num_stations))
+    demand = base[:, None] * st_scale + rng.normal(0, 1.2, size=(num_hours, num_stations))
 
+    n_shocks = max(5, num_hours // 120)
+    for _ in range(n_shocks):
+        t0 = rng.integers(24, num_hours - 6)
+        dur = rng.integers(2, 5)
+        sign = rng.choice([-1.0, 1.0], p=[0.35, 0.65])
+        amp = rng.uniform(12.0, 26.0)
+        affected = rng.choice(num_stations, size=max(3, num_stations // 3), replace=False)
+        for dt in range(dur):
+            demand[t0 + dt, affected] += sign * amp * (1.0 - 0.15 * dt)
+
+    demand = np.clip(demand, 0.0, None).astype(np.float32)
+    coords = rng.uniform([40.68, -74.02], [40.80, -73.92], size=(num_stations, 2)).astype(np.float32)
+    return demand, coords, idx
 
 # --------------------------------------------------
 
