@@ -254,11 +254,17 @@ def run_statistical_tests(results_by_model: Dict[str, List[float]]) -> Dict[str,
 class DLinear(nn.Module):
     def __init__(self, seq_len: int, kernel_size: int = 25):
         super().__init__()
+        pad = kernel_size // 2
+        self.avg = nn.AvgPool1d(kernel_size=kernel_size, stride=1, padding=pad)
+        self.linear_trend = nn.Linear(seq_len, 1)
         self.linear_seasonal = nn.Linear(seq_len, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: (B, L, N)
         B, L, N = x.shape
+        x_perm = x.permute(0, 2, 1).reshape(B * N, 1, L)
+        trend = self.avg(x_perm)[:, :, :L].squeeze(1)
+        seasonal = x_perm.squeeze(1) - trend
+        out = self.linear_trend(trend) + self.linear_seasonal(seasonal)
         return out.reshape(B, N)
 
 
