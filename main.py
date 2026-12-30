@@ -370,7 +370,71 @@ class ShockAdapter(nn.Module):
         return g * delta, g
 
 # --------------------------------------------------
-#
+def build_adapter_features(
+    residuals: np.ndarray,
+    cal_feats: np.ndarray,
+    knn_w: np.ndarray,
+    local_only: bool = False,
+    use_neighbor: bool = True, ) -> np.ndarray:
+    T, N = residuals.shape
+    r_prev = np.zeros_like(residuals)
+    r_prev[1:] = residuals[:-1]
+    dr = residuals - r_prev
+
+    if local_only:
+        feats = [residuals[:, :, None]]
+    else:
+        feats = [residuals[:, :, None], dr[:, :, None]]
+        if use_neighbor:
+            r_nbr = residuals @ knn_w.T  # (T, N)
+            feats.append(r_nbr[:, :, None])
+
+    cal_exp = np.broadcast_to(cal_feats[:, None, :], (T, N, cal_feats.shape[1]))
+    feats.append(cal_exp)
+    return np.concatenate(feats, axis=-1).astype(np.float32)
+
+
+def train_and_eval_adapter(
+    X_tr: np.ndarray,
+    y_res_tr: np.ndarray,
+    z_ext_tr: np.ndarray,
+    X_te: np.ndarray,
+    device: torch.device,
+    use_gating: bool = True,
+    w_ext: float = 5.0,
+    lam_l1: float = 0.05,
+    epochs: int = 20,
+    batch_size: int = 1024,
+    lr: float = 1e-3, ) -> Tuple[np.ndarray, float]:
+    in_dim = X_tr.shape[-1]
+    model = ShockAdapter(in_dim=in_dim, hidden_dim=64, use_gating=use_gating).to(device)
+    opt = optim.AdamW(model.parameters(), lr=lr)
+
+    X_tr_f = torch.tensor(X_tr.reshape(-1, in_dim), dtype=torch.float32)
+    y_tr_f = torch.tensor(y_res_tr.reshape(-1), dtype=torch.float32)
+    w_tr_f = torch.tensor(np.where(z_ext_tr.reshape(-1) > 0.5, w_ext, 1.0), dtype=torch.float32)
+
+    loader = DataLoader(TensorDataset(X_tr_f, y_tr_f, w_tr_f), batch_size=batch_size, shuffle=True)
+    model.train()
+    for _ in range(epochs):
+        for bx, by, bw in loader:
+            bx, by, bw = bx.to(device), by.to(device), bw.to(device)
+            opt.zero_grad()
+            pred, g = model(bx)
+            loss = torch.mean(bw * (by - pred) ** 2)
+            if use_gating and lam_l1 > 0.0:
+                loss = loss + lam_l1 * torch.mean(torch.abs(g))
+            loss.backward()
+            opt.step()
+
+    model.eval()
+    X_te_f = torch.tensor(X_te.reshape(-1, in_dim), dtype=torch.float32, device=device)
+    t0 = sync_and_time()
+    with torch.no_grad():
+        corr, _ = model(X_te_f)
+    t1 = sync_and_time()
+    corr_np = corr.cpu().numpy().reshape(X_te.shape[0], X_te.shape[1])
+    return corr_np, (t1 - t0)
 
 # --------------------------------------------------
 
