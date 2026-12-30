@@ -85,6 +85,58 @@ def build_stgcn_adjacency(dist_mat: np.ndarray, eps: float = 0.1) -> np.ndarray:
     return A_norm.astype(np.float32)
 
 # --------------------------------------------------
+def preprocess_city_csv(
+    csv_path: str,
+    num_stations: int = 200,
+    target_col: str = "outflow", ) -> Tuple[np.ndarray, np.ndarray, pd.DatetimeIndex]:
+    cols = [
+        "started_at", "ended_at",
+        "start_station_id", "end_station_id",
+        "start_lat", "start_lng", "end_lat", "end_lng",
+    ]
+    df = pd.read_csv(csv_path, usecols=lambda c: c in cols)
+    df["started_at"] = pd.to_datetime(df["started_at"], errors="coerce")
+    df["ended_at"] = pd.to_datetime(df["ended_at"], errors="coerce")
+    df = df.dropna(subset=["started_at", "ended_at", "start_station_id", "end_station_id",
+                           "start_lat", "start_lng", "end_lat", "end_lng"])
+
+    dur_hours = (df["ended_at"] - df["started_at"]).dt.total_seconds() / 3600.0
+    df = df[(dur_hours > 0) & (dur_hours <= 24.0)]
+
+    st_col = "start_station_id" if target_col == "outflow" else "end_station_id"
+    ts_col = "started_at" if target_col == "outflow" else "ended_at"
+    lat_col = "start_lat" if target_col == "outflow" else "end_lat"
+    lng_col = "start_lng" if target_col == "outflow" else "end_lng"
+
+    df["hour_ts"] = df[ts_col].dt.floor("h")
+    df["month"] = df["hour_ts"].dt.to_period("M")
+
+    total_months = df["month"].nunique()
+    active_months = df.groupby(st_col)["month"].nunique()
+    valid_stations = active_months[active_months >= 0.5 * total_months].index
+
+    df = df[df[st_col].isin(valid_stations)]
+    top_stations = (
+        df[st_col].value_counts().head(num_stations).index.tolist()
+    )
+    df = df[df[st_col].isin(top_stations)]
+
+    coords_df = df.groupby(st_col)[[lat_col, lng_col]].median().loc[top_stations]
+    coords = coords_df.to_numpy(dtype=np.float32)
+
+    full_idx = pd.date_range(df["hour_ts"].min(), df["hour_ts"].max(), freq="h")
+    counts = (
+        df.groupby(["hour_ts", st_col]).size()
+        .unstack(fill_value=0)
+        .reindex(index=full_idx, columns=top_stations, fill_value=0)
+    )
+    return counts.to_numpy(dtype=np.float32), coords, full_idx
+
+# --------------------------------------------------
+
+
+
+# --------------------------------------------------
 
 # --------------------------------------------------
 
