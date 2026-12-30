@@ -34,6 +34,20 @@ except ImportError:
 
 warnings.filterwarnings("ignore")
 
-# Semillas fijas según el protocolo experimental (30 ejecuciones independientes)
+# --------------------------------------------------
 SEEDS_30 = list(range(42, 72))
 
+# --------------------------------------------------
+def set_seed(seed: int) -> None:
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+# --------------------------------------------------
+def sync_and_time() -> float:
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    return time.perf_counter()
+
+# --------------------------------------------------
