@@ -51,3 +51,53 @@ def sync_and_time() -> float:
     return time.perf_counter()
 
 # --------------------------------------------------
+def haversine_matrix(coords: np.ndarray) -> np.ndarray:
+    R = 6371.0
+    lat = np.radians(coords[:, 0])[:, None]
+    lon = np.radians(coords[:, 1])[:, None]
+    dlat = lat - lat.T
+    dlon = lon - lon.T
+    a = np.sin(dlat / 2.0) ** 2 + np.cos(lat) * np.cos(lat.T) * np.sin(dlon / 2.0) ** 2
+    c = 2.0 * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0)))
+    return R * c
+
+# --------------------------------------------------
+def build_knn_weights(dist_mat: np.ndarray, k: int = 5) -> np.ndarray:
+    n = dist_mat.shape[0]
+    w = np.zeros((n, n), dtype=np.float32)
+    for i in range(n):
+        d = dist_mat[i].copy()
+        d[i] = np.inf
+        nn_idx = np.argsort(d)[:k]
+        inv_d = 1.0 / (d[nn_idx] + 1e-6)
+        w[i, nn_idx] = inv_d / inv_d.sum()
+    return w
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Suite experimental Routine-Shock Decoupling")
+    p.add_argument("--data_csv", type=str, default="", help="Ruta al CSV de viajes (Citi Bike, Divvy o Capital Bikeshare).")
+    p.add_argument("--num_stations", type=int, default=20, help="Número de estaciones (usar 200 para experimento completo).")
+    p.add_argument("--num_hours", type=int, default=1440, help="Horas si se usa dataset sintético.")
+    p.add_argument("--seq_len", type=int, default=48, help="Ventana histórica L (usar 168 para experimento completo).")
+    p.add_argument("--num_seeds", type=int, default=5, help="Número de semillas independientes (usar 30 para réplica completa).")
+    p.add_argument("--epochs", type=int, default=5, help="Épocas de entrenamiento de los modelos base.")
+    p.add_argument("--adapter_epochs", type=int, default=10, help="Épocas de entrenamiento del Shock Adapter.")
+    p.add_argument("--models", nargs="+", default=["DLinear", "LightGBM", "PatchTST", "iTransformer", "STGCN"])
+    p.add_argument("--run_ablation", action="store_true", help="Ejecutar estudio de ablación controlado.")
+    p.add_argument("--cpu", action="store_true", help="Forzar ejecución en CPU.")
+    return p.parse_args()
+
+if __name__ == "__main__":
+    run_experiment_pipeline(parse_args())
+
