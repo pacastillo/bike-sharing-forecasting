@@ -303,14 +303,20 @@ class iTransformer(nn.Module):
         return out
 
 # --------------------------------------------------
-class lock(nn):
-    def (self, in_c: int, out_c: int, A_norm: np.ndarray, k_t: int = 3):
+class STGCNBlock(nn.Module):
+    def __init__(self, in_c: int, out_c: int, A_norm: np.ndarray, k_t: int = 3):
+        super().__init__()
+        self.register_buffer("A", torch.tensor(A_norm, dtype=torch.float32))
+        self.temp1 = nn.Conv2d(in_c, out_c, kernel_size=(k_t, 1), padding=(k_t // 2, 0))
         self.spatial = nn.Linear(out_c, out_c)
+        self.temp2 = nn.Conv2d(out_c, out_c, kernel_size=(k_t, 1), padding=(k_t // 2, 0))
         self.act = nn.ReLU()
 
-    def forward(s) 
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.act(self.temp1(x))
         h = h.permute(0, 2, 3, 1)
         h = torch.einsum("ij,bljc->blic", self.A, h)
+        h = self.act(self.spatial(h)).permute(0, 3, 1, 2)
         return self.act(self.temp2(h))
 
 # --------------------------------------------------
