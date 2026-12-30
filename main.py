@@ -339,16 +339,38 @@ class ShockAdapter(nn.Module):
     def __init__(
         self,
         in_dim: int,
+        hidden_dim: int = 64,
+        dropout: float = 0.1,
+        use_gating: bool = True,
     ):
         super().__init__()
         self.use_gating = use_gating
+        self.mlp = nn.Sequential(
+            nn.Linear(in_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.GELU(),
+            nn.Linear(hidden_dim, 1),
+        )
+        if use_gating:
+            self.gate = nn.Sequential(
+                nn.Linear(in_dim, hidden_dim // 2),
+                nn.GELU(),
+                nn.Linear(hidden_dim // 2, 1),
+                nn.Sigmoid(),
+            )
 
     def forward(self, z: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         delta = self.mlp(z).squeeze(-1)
+        if self.use_gating:
+            g = self.gate(z).squeeze(-1)
+        else:
+            g = torch.ones_like(delta)
         return g * delta, g
 
-
 # --------------------------------------------------
+#
 
 # --------------------------------------------------
 
