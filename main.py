@@ -229,7 +229,19 @@ def compute_metrics(y_true: np.ndarray, y_pred: np.ndarray, z_ext: np.ndarray) -
     }
 
 # --------------------------------------------------
-# 
+def run_statistical_tests(results_by_model: Dict[str, List[float]]) -> Dict[str, object]:
+    """Kruskal-Wallis omnibus y Wilcoxon signed-rank con corrección Holm-Bonferroni."""
+    names = list(results_by_model.keys())
+
+    pairs, raw_p = [], []
+    for k in names:
+        if k.endswith("+SA"):
+            base_k = k[:-3]
+
+    adj_p = multipletests(raw_p, method="holm")[1].tolist() if raw_p else []
+    return {
+        "kruskal_H": float(H),
+    }
 
 # --------------------------------------------------
 
