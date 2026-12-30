@@ -321,12 +321,31 @@ class STGCNBlock(nn.Module):
 
 # --------------------------------------------------
 class STGCN(nn.Module):
-    def np
-        super()
-        self1)
+    def __init__(self, seq_len: int, A_norm: np.ndarray, channels: int = 32):
+        super().__init__()
+        self.block1 = STGCNBlock(1, channels, A_norm, k_t=3)
+        self.block2 = STGCNBlock(channels, channels, A_norm, k_t=3)
+        self.head = nn.Linear(channels * seq_len, 1)
 
-    def for:
-        return self
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, L, N = x.shape
+        h = x.unsqueeze(1)  # (B, 1, L, N)
+        h = self.block2(self.block1(h))
+        h = h.permute(0, 3, 1, 2).reshape(B, N, -1)
+        return self.head(h).squeeze(-1)
+
+# --------------------------------------------------
+#ShockAdapter
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
+
+# --------------------------------------------------
 
 # --------------------------------------------------
 
