@@ -292,9 +292,14 @@ class PatchTST(nn.Module):
 class iTransformer(nn.Module):
     def __init__(self, seq_len: int, d_model: int = 64):
         super().__init__()
+        self.embed = nn.Linear(seq_len, d_model)
+        enc_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=4, dim_feedforward=128, batch_first=True)
+        self.encoder = nn.TransformerEncoder(enc_layer, num_layers=1)
         self.head = nn.Linear(d_model, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        tokens = self.embed(x.permute(0, 2, 1))
+        out = self.head(self.encoder(tokens)).squeeze(-1)
         return out
 
 # --------------------------------------------------
