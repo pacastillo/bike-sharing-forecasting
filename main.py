@@ -174,6 +174,32 @@ def encode_calendar(idx: pd.DatetimeIndex) -> np.ndarray:
     return feats.astype(np.float32)
 
 # --------------------------------------------------
+def compute_extreme_flags(
+    y_train: np.ndarray,
+    idx_train: pd.DatetimeIndex,
+    y_all: np.ndarray,
+    idx_all: pd.DatetimeIndex,
+    low_q: float = 0.05,
+    high_q: float = 0.95, ) -> np.ndarray:
+    T_all, N = y_all.shape
+    z = np.zeros((T_all, N), dtype=np.float32)
+
+    wk_tr = (idx_train.dayofweek >= 5).astype(int)
+    hr_tr = idx_train.hour.to_numpy()
+    wk_al = (idx_all.dayofweek >= 5).astype(int)
+    hr_al = idx_all.hour.to_numpy()
+
+    for w in (0, 1):
+        for h in range(24):
+            tr_mask = (wk_tr == w) & (hr_tr == h)
+            al_mask = (wk_al == w) & (hr_al == h)
+            if not np.any(tr_mask) or not np.any(al_mask):
+                continue
+            p_low = np.quantile(y_train[tr_mask], low_q, axis=0)
+            p_high = np.quantile(y_train[tr_mask], high_q, axis=0)
+            vals = y_all[al_mask]
+            z[al_mask] = ((vals >= p_high[None, :]) | (vals <= p_low[None, :])).astype(np.float32)
+    return z
 
 # --------------------------------------------------
 
