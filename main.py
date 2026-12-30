@@ -320,6 +320,13 @@ class STGCNBlock(nn.Module):
         return self.act(self.temp2(h))
 
 # --------------------------------------------------
+class STGCN(nn.Module):
+    def np
+        super()
+        self1)
+
+    def for:
+        return self
 
 # --------------------------------------------------
 
