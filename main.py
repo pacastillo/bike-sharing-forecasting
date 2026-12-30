@@ -74,7 +74,15 @@ def build_knn_weights(dist_mat: np.ndarray, k: int = 5) -> np.ndarray:
     return w
 
 # --------------------------------------------------
-
+def build_stgcn_adjacency(dist_mat: np.ndarray, eps: float = 0.1) -> np.ndarray:
+    sigma = np.std(dist_mat[dist_mat > 0]) + 1e-6
+    W = np.exp(-(dist_mat ** 2) / (sigma ** 2))
+    np.fill_diagonal(W, 0.0)
+    W[W < eps] = 0.0
+    deg = W.sum(axis=1, keepdims=True)
+    deg_inv_sqrt = np.where(deg > 0, np.power(deg, -0.5), 0.0)
+    A_norm = deg_inv_sqrt * W * deg_inv_sqrt.T
+    return A_norm.astype(np.float32)
 
 # --------------------------------------------------
 
